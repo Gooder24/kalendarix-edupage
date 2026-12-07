@@ -7,7 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     # Pinned on purpose: EduPage has no official API, the library scrapes the
     # web app. Review the diff before bumping.
-    "edupage-api==0.13.2",
+    "edupage-api==0.15.0",
     "fastapi>=0.115",
     "pydantic-settings>=2.6",
     "uvicorn>=0.32",

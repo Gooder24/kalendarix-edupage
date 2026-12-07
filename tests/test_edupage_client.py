@@ -1,5 +1,7 @@
+import json
 import stat
 from datetime import date
+from urllib.parse import parse_qsl
 
 import pytest
 import requests
@@ -212,3 +214,86 @@ def test_missing_credentials_are_reported_without_contacting_edupage(settings, m
 
     with pytest.raises(edupage_client.EdupageLoginError, match="EDUPAGE_PASSWORD"):
         edupage_client.connect(settings)
+
+
+class FakeEdupageSite:
+    """Made-up EduPage answers at the HTTP level, so the library's own code runs on them.
+
+    Serves the page a saved session is restored from (/user), the day-plan page
+    (eb.php?mode=ttday) and its data call (/gcall). Anything else fails the test.
+    """
+
+    USER_ID = "Student1001"
+
+    def __init__(self, plans: dict[str, list[dict]]):
+        self.plans = plans
+        self.calls: list[tuple[str, str, dict]] = []
+
+    def login_page(self) -> str:
+        data = {
+            "userid": self.USER_ID,
+            "dp": {"year": 2026},
+            "zvonenia": [{"id": "6", "starttime": "13:00", "endtime": "13:45"},
+                         {"id": "7", "starttime": "13:50", "endtime": "14:35"},
+                         {"id": "x", "starttime": "", "endtime": ""}],
+            "dbi": {
+                "subjects": {"7": {"name": "Slovenský jazyk", "short": "SJL"},
+                             "-7": {"name": "Matematika", "short": "MAT"}},
+                "teachers": {"11": {"firstname": "Mária", "lastname": "Kováčová", "classroomid": "5"},
+                             "12": {"firstname": "Ján", "lastname": "Novák", "classroomid": ""}},
+                "classrooms": {"5": {"name": "Učebňa 12", "short": "12"},
+                               "6": {"name": "Laboratórium", "short": "31"}},
+                "classes": {"1": {"name": "III. A", "short": "III. A", "grade": "3"},
+                            "2": {"name": "III. B", "short": "III. B", "grade": "3"}},
+            },
+        }
+        return (
+            '<script>ASC.gsechash="0a1b2c3d";ASC.req_props={"schoolyear_turnover":"09-01"};'
+            f"$j(document).ready(function() {{ userhome({json.dumps(data)}); }});</script>"
+        )
+
+    def request(self, method, url, **kwargs):
+        form = dict(parse_qsl(kwargs.get("data") or ""))
+        self.calls.append((method, url, form))
+        if (method, url) == ("GET", "https://skola.edupage.org/user"):
+            body = self.login_page()
+        elif (method, url) == ("GET", "https://skola.edupage.org/dashboard/eb.php?mode=ttday"):
+            body = '<script src="/gcall?gpid=4711&x=1"></script><a data="gsh=0a1b2c3d">'
+        elif (method, url) == ("POST", "https://skola.edupage.org/gcall"):
+            dates = {form["date"]: {"plan": self.plans[form["date"]]}} if form["date"] in self.plans else {}
+            body = f'ttday.loadData("{self.USER_ID}",{json.dumps({"dates": dates})},[{{"a":1}}]);'
+        else:
+            raise AssertionError(f"unexpected request {method} {url}")
+        response = requests.Response()
+        response.status_code, response.url, response.encoding = 200, url, "utf-8"
+        response._content = body.encode()
+        return response
+
+
+def test_day_plan_goes_through_the_library_from_a_restored_session(settings, plan, monkeypatch):
+    # Guards edupage-api bumps: restoring the session, the name lists and the private
+    # Timetables.__get_date_plan all run in the library; only EduPage's answers are made up.
+    site = FakeEdupageSite({DAY.isoformat(): [LESSON, CANCELLED, CLASS_EVENT, WHOLE_DAY, EMPTY_PERIOD]})
+    monkeypatch.setattr(requests.Session, "request", site.request)
+    saved = Edupage()
+    saved.subdomain = "skola"
+    saved.session.cookies.set("PHPSESSID", "abc123", domain="skola.edupage.org")
+    edupage_client.save_session(settings, saved)
+
+    edupage = edupage_client.restore_session(settings)
+    names = edupage_client.load_names(edupage)
+    lessons = edupage_client.fetch_day(edupage, DAY, names)
+    holiday = edupage_client.fetch_day(edupage, date(2026, 10, 15), names)
+
+    assert edupage.is_logged_in and edupage.get_user_id() == "Student1001"
+    assert names == NAMES
+    assert lessons == plan(LESSON, CANCELLED, CLASS_EVENT, WHOLE_DAY, EMPTY_PERIOD)
+    assert [(lesson["subject"], lesson["cancelled"]) for lesson in lessons] == [
+        ("Slovenský jazyk", False), ("Matematika", True), (None, False), (None, False),
+    ]
+    assert holiday == []
+    gcalls = [form for method, url, form in site.calls if url.endswith("/gcall")]
+    assert [(f["gpid"], f["gsh"], f["user"], f["date"], f["action"]) for f in gcalls] == [
+        ("4712", "0a1b2c3d", "Student1001", "2026-10-12", "loadData"),
+        ("4712", "0a1b2c3d", "Student1001", "2026-10-15", "loadData"),
+    ]
