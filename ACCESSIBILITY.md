@@ -73,13 +73,14 @@ The repository maintainer, GitHub account `Gooder24`, owns accessibility for thi
 
 - **Operating system:** Debian 13 (Linux). Tests were run here.
 - **Python:** 3.13, as the project requires.
-- **Terminal:** the command was used in a terminal. No screen reader has been used with it.
+- **Terminal:** the command was used in a terminal, and its help text was read with Orca 48.1 in lxterminal (see Testing).
 - **Calendar apps:** the feed has not been tested with any calendar app.
 - **Browsers:** the `/docs` page has not been tested in any browser.
 
 ## Known limitations
 
-- No assistive technology has been used with any output of this project yet.
+- The screen reader check was a transcript of Orca's speech, not a person listening. NVDA, VoiceOver and braille are not tested.
+- The calendar feed and its event titles have not been read with a screen reader in a calendar app.
 - The `/docs` page comes from FastAPI, and we have not checked its accessibility.
 - Calendar apps decide how they show the feed. That is outside this repository.
 - Texts that people read are in Slovak only. There is no translation and no language switch.
@@ -90,7 +91,7 @@ If you find a barrier that is not listed here, please [report it](#reporting-an-
 
 - **Automated, documentation:** `.github/scripts/check-docs.py` checks heading order, image alternative text and link text in every Markdown file. It runs on each pull request and push to `main` that changes a Markdown file or the check itself. A new problem fails the check. Problems that existed before are listed in `.github/a11y-baseline.json`.
 - **Keyboard only:** not applicable. There is no graphical interface to test. The command is used from a terminal.
-- **Screen reader:** not done yet. To do it: start a screen reader (for example NVDA or Orca), run `kalendarix-edupage --help` in a terminal and listen to the output, then subscribe to a feed in a calendar app and check that event titles read clearly. Record the environment in an issue.
+- **Screen reader:** done on 24 December 2026 for the command and the README, with Orca 48.1 and speech-dispatcher 0.12.0 on Debian 13 ([transcripts](https://gist.github.com/Gooder24/280e5f514dfe09e922137c9085979245)). `kalendarix-edupage --help` in lxterminal is read in full, one line per command, with the Slovak descriptions. The README in Chromium 156 is read with 9 headings and their levels, every link by its name, and the table with the column header of each cell. No barrier was found. Not done: subscribing to the feed in a calendar app.
 - **Manual checks (zoom, reflow, colour contrast):** not applicable, for the same reason as keyboard checks.
 - **Documentation review:** the checks above cover structure and links. No person who uses assistive technology has reviewed this document yet.
 
